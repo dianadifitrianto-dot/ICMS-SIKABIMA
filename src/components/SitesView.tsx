@@ -823,7 +823,12 @@ export function SitesView({
                   <button
                     key={style}
                     type="button"
-                    onClick={() => setMapStyle(style)}
+                    onClick={() => {
+                      setMapStyle(style);
+                      if (officeSettings.mapStyle !== style) {
+                        onSaveOfficeSettings({ ...officeSettings, mapStyle: style });
+                      }
+                    }}
                     className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors ${
                       mapStyle === style
                         ? 'bg-gold-500 text-[#090805]'

@@ -153,7 +153,7 @@
 }
 
 .sikabima-dark-tiles {
-  filter: brightness(1.45) contrast(1.12) saturate(1.1);
+  filter: invert(100%) hue-rotate(180deg) brightness(95%) contrast(92%) saturate(85%);
 }
 
 .leaflet-popup-content-wrapper {

@@ -94,6 +94,7 @@ export function MapView({
   const [locError, setLocError] = useState<string | null>(null);
   const [tileNotice, setTileNotice] = useState<string | null>(null);
   const [viewStyle, setViewStyle] = useState<MapStyle>(officeSettings.mapStyle || 'street');
+  const userChoseStyleRef = useRef(false);
 
   // Admin map layout editor state
   const [isEditingLayout, setIsEditingLayout] = useState(false);
@@ -111,7 +112,9 @@ export function MapView({
       setDraftRadius(officeSettings.radiusMeters);
       const nextStyle = officeSettings.mapStyle || 'street';
       setDraftStyle(nextStyle);
-      setViewStyle(nextStyle);
+      if (!userChoseStyleRef.current) {
+        setViewStyle(nextStyle);
+      }
     }
   }, [officeSettings, isEditingLayout]);
 
@@ -672,8 +675,15 @@ export function MapView({
                   key={style}
                   type="button"
                   onClick={() => {
-                    if (isEditingLayout) setDraftStyle(style);
-                    else setViewStyle(style);
+                    userChoseStyleRef.current = true;
+                    if (isEditingLayout) {
+                      setDraftStyle(style);
+                    } else {
+                      setViewStyle(style);
+                      if (isAdmin && officeSettings.mapStyle !== style) {
+                        onSaveOfficeSettings({ ...officeSettings, mapStyle: style });
+                      }
+                    }
                   }}
                   className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors whitespace-nowrap ${
                     activeStyle === style
