@@ -17,11 +17,13 @@ let isSigningIn = false;
 // Strictly keep Google OAuth access token in memory only (never in localStorage/sessionStorage).
 let cachedAccessToken: string | null = null;
 
-function createGoogleProvider(loginHint?: string): GoogleAuthProvider {
+function createGoogleProvider(loginHint?: string, includeSheetsScope = false): GoogleAuthProvider {
   const provider = new GoogleAuthProvider();
-  provider.addScope(SHEETS_SCOPE);
+  if (includeSheetsScope) {
+    provider.addScope(SHEETS_SCOPE);
+  }
   const params: Record<string, string> = {
-    prompt: loginHint ? 'select_account' : 'select_account',
+    prompt: 'select_account',
   };
   if (loginHint) {
     params.login_hint = loginHint;
@@ -31,11 +33,11 @@ function createGoogleProvider(loginHint?: string): GoogleAuthProvider {
 }
 
 export function initAuth(
-  onAuthSuccess: (user: User, token: string) => void,
+  onAuthSuccess: (user: User, token: string | null) => void,
   onAuthFailure: () => void
 ): () => void {
   return onAuthStateChanged(auth, (user: User | null) => {
-    if (user && cachedAccessToken) {
+    if (user) {
       onAuthSuccess(user, cachedAccessToken);
       return;
     }
@@ -49,17 +51,31 @@ export function initAuth(
 
 export async function googleSignIn(
   loginHint?: string
-): Promise<{ user: User; accessToken: string }> {
+): Promise<{ user: User; accessToken: string | null }> {
   isSigningIn = true;
   try {
-    const provider = createGoogleProvider(loginHint);
+    const provider = createGoogleProvider(loginHint, false);
+    const result = await signInWithPopup(auth, provider);
+    const credential = GoogleAuthProvider.credentialFromResult(result);
+    cachedAccessToken = credential?.accessToken ?? null;
+    return { user: result.user, accessToken: cachedAccessToken };
+  } finally {
+    isSigningIn = false;
+  }
+}
+
+/** On-demand Google Sheets API OAuth scope request (only needed if Admin uses Direct Sheets API mode). */
+export async function requestSheetsAccessToken(loginHint?: string): Promise<string> {
+  isSigningIn = true;
+  try {
+    const provider = createGoogleProvider(loginHint, true);
     const result = await signInWithPopup(auth, provider);
     const credential = GoogleAuthProvider.credentialFromResult(result);
     if (!credential?.accessToken) {
-      throw new Error('Token akses Google Sheets tidak diperoleh dari proses login.');
+      throw new Error('Izin akses Google Sheets tidak diperoleh.');
     }
     cachedAccessToken = credential.accessToken;
-    return { user: result.user, accessToken: cachedAccessToken };
+    return cachedAccessToken;
   } finally {
     isSigningIn = false;
   }

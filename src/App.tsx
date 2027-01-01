@@ -468,7 +468,8 @@ export default function App() {
   // Fetch attendance records when connected
   const syncRecords = useCallback(
     async (silent = false) => {
-      if (!token || !connection) return;
+      if (!connection) return;
+      if (connection.mode !== 'apps_script' && !token) return;
       setIsLoadingRecords(true);
       setEmployeesSyncState((prev) => (prev === 'loaded' ? 'loaded' : 'loading'));
       try {
@@ -553,6 +554,7 @@ export default function App() {
           return;
         }
 
+        if (!token) return;
         setAppsScriptNote(null);
         const [list, empList, remoteCfg, remoteLeaves, remotePayrolls] = await Promise.all([
           fetchAttendanceRecords(token, connection.spreadsheetId, connection.sheetName),
@@ -632,7 +634,7 @@ export default function App() {
   );
 
   useEffect(() => {
-    if (token && connection) {
+    if (connection && (connection.mode === 'apps_script' || token)) {
       syncRecords(true);
     } else {
       setRecords([]);
@@ -665,9 +667,30 @@ export default function App() {
       }
     } catch (err) {
       console.error('Login failed:', err);
-      setAuthNotice(
-        'Login dibatalkan atau pop-up diblokir. Izinkan pop-up browser dan coba kembali.'
-      );
+      const code =
+        err && typeof err === 'object' && 'code' in err
+          ? String((err as { code?: unknown }).code || '')
+          : '';
+      const host = typeof window !== 'undefined' ? window.location.hostname : '';
+      if (code === 'auth/unauthorized-domain') {
+        setAuthNotice(
+          `Domain "${host}" belum didaftarkan di Firebase Console. Buka Authentication → Settings → Authorized domains → Add domain, lalu masukkan: ${host}`
+        );
+      } else if (code === 'auth/popup-blocked') {
+        setAuthNotice(
+          'Pop-up login diblokir oleh browser. Izinkan pop-up untuk situs ini lalu coba kembali.'
+        );
+      } else if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        setAuthNotice('Pop-up login ditutup sebelum selesai. Silakan coba masuk kembali.');
+      } else if (code === 'auth/network-request-failed') {
+        setAuthNotice('Koneksi jaringan terganggu saat menghubungi Google. Periksa internet lalu coba lagi.');
+      } else {
+        setAuthNotice(
+          code
+            ? `Login Google gagal (${code}). Pastikan domain "${host}" sudah diizinkan di Firebase dan pop-up browser aktif.`
+            : 'Login dibatalkan atau pop-up diblokir. Izinkan pop-up browser dan coba kembali.'
+        );
+      }
     } finally {
       setIsLoggingIn(false);
     }
@@ -698,7 +721,7 @@ export default function App() {
   };
 
   const handleSubmitAttendance = async (record: Omit<AttendanceRecord, 'rowNumber'>) => {
-    if (!token || !connection) {
+    if (!connection || (connection.mode !== 'apps_script' && !token)) {
       notify('error', 'Google Sheets belum terhubung', 'Hubungkan spreadsheet terlebih dahulu.');
       return;
     }
@@ -764,6 +787,10 @@ export default function App() {
         return;
       }
 
+      if (!token) {
+        notify('error', 'Izin Google Sheets belum aktif', 'Silakan hubungkan ulang Google Sheets.');
+        return;
+      }
       await appendAttendanceRecord(
         token,
         connection.spreadsheetId,
@@ -1089,7 +1116,7 @@ export default function App() {
   }, [user?.email, employees, officeSettings]);
 
   useEffect(() => {
-    if (!user || !token) return;
+    if (!user) return;
     const email = (user.email || '').toLowerCase();
     const isAdm = officeSettings.adminEmails.map((e) => e.toLowerCase()).includes(email);
     if (isAdm) {
@@ -1102,7 +1129,7 @@ export default function App() {
       return;
     }
     verifyKaryawanGeofence();
-  }, [user, token, officeSettings.adminEmails, employees, verifyKaryawanGeofence]);
+  }, [user, officeSettings.adminEmails, employees, verifyKaryawanGeofence]);
 
   const handleViewOnMap = (record: AttendanceRecord) => {
     setFocusedGeoTag(null);
@@ -1121,13 +1148,13 @@ export default function App() {
     setConfirmBusy(true);
     try {
       if (pendingConfirm.kind === 'delete_row') {
-        if (!token || !connection) return;
+        if (!connection) return;
         if (connection.mode === 'apps_script' && connection.webhookUrl) {
           const nextList = records.filter((r) => r.id !== pendingConfirm.record.id);
           saveAppsScriptCache(connection.webhookUrl, nextList);
           setRecords(nextList);
           notify('info', 'Baris dihapus dari riwayat lokal perangkat', 'Data asli pada Google Sheet tidak diubah via webhook.');
-        } else {
+        } else if (token) {
           await deleteAttendanceRow(
             token,
             connection.spreadsheetId,
@@ -1236,7 +1263,7 @@ export default function App() {
     );
   }
 
-  if (needsAuth || !user || !token) {
+  if (needsAuth || !user) {
     return (
       <LoginScreen
         onGoogleSignIn={handleGoogleLogin}
@@ -1505,7 +1532,7 @@ export default function App() {
           {!connection && activeView !== 'settings' ? (
             isAdminMode ? (
               <SheetSetupPanel
-                accessToken={token}
+                accessToken={token || ''}
                 onConnected={handleConnectedSheet}
                 onUnauthorized={handleUnauthorized}
               />
@@ -1635,7 +1662,7 @@ export default function App() {
             <SettingsView
               userName={userName}
               userEmail={userEmail}
-              accessToken={token}
+              accessToken={token || ''}
               connection={connection}
               officeSettings={officeSettings}
               isAdmin={isAdminMode}

@@ -17,6 +17,7 @@ import {
   UnauthorizedError,
 } from '../services/sheets';
 import { DEFAULT_APPS_SCRIPT_URL, isValidAppsScriptUrl } from '../services/appsScript';
+import { requestSheetsAccessToken } from '../services/auth';
 import { extractSpreadsheetId } from '../utils/format';
 
 interface SheetSetupPanelProps {
@@ -60,12 +61,18 @@ export function SheetSetupPanel({
     });
   };
 
+  const resolveSheetsToken = async (): Promise<string> => {
+    if (accessToken) return accessToken;
+    return requestSheetsAccessToken();
+  };
+
   const handleCreateNew = async () => {
     setError(null);
     setIsCreating(true);
     try {
+      const sheetsToken = await resolveSheetsToken();
       const connection = await createAttendanceSpreadsheet(
-        accessToken,
+        sheetsToken,
         newTitle.trim() || 'SIKABIMA - Portal Absensi'
       );
       onConnected(connection);
@@ -93,7 +100,8 @@ export function SheetSetupPanel({
 
     setIsChecking(true);
     try {
-      const meta = await fetchSpreadsheetMetadata(accessToken, id);
+      const sheetsToken = await resolveSheetsToken();
+      const meta = await fetchSpreadsheetMetadata(sheetsToken, id);
       if (!meta.sheets.length) {
         setError('Spreadsheet ini tidak memiliki tab/sheet yang terbaca.');
         return;
@@ -124,7 +132,8 @@ export function SheetSetupPanel({
     setIsLinking(true);
     setError(null);
     try {
-      await ensureSheetHeaders(accessToken, previewMeta.spreadsheetId, chosen.title);
+      const sheetsToken = await resolveSheetsToken();
+      await ensureSheetHeaders(sheetsToken, previewMeta.spreadsheetId, chosen.title);
       onConnected({
         spreadsheetId: previewMeta.spreadsheetId,
         spreadsheetTitle: previewMeta.title,
