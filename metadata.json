@@ -1,0 +1,6 @@
+{
+  "name": "SIKABIMA Portal Absensi",
+  "description": "Portal Absensi PT Sigap Karya Bintang Marunda terintegrasi Google Sheets, Login Email, Sidik Jari (Biometrik), Rekap Absen, dan Peta Lokasi.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
