@@ -6,6 +6,7 @@ import type {
   EmployeeRecapSummary,
   GeoTagLocation,
   OfficeSettings,
+  ShiftSchedule,
 } from '../types/attendance';
 
 export function pad2(n: number): string {
@@ -72,12 +73,54 @@ export function calculateDistanceMeters(
   return R * c;
 }
 
+export function isShiftOvernight(shiftStart: string, shiftEnd: string): boolean {
+  const [sh, sm] = (shiftStart || '08:00').split(':').map(Number);
+  const [eh, em] = (shiftEnd || '17:00').split(':').map(Number);
+  const startMinutes = (Number.isFinite(sh) ? sh : 8) * 60 + (Number.isFinite(sm) ? sm : 0);
+  const endMinutes = (Number.isFinite(eh) ? eh : 17) * 60 + (Number.isFinite(em) ? em : 0);
+  return endMinutes <= startMinutes;
+}
+
+export function isShiftGlobal(shift: ShiftSchedule): boolean {
+  return !(shift.siteId || '').trim() && !(shift.siteName || '').trim();
+}
+
+export function shiftMatchesSite(
+  shift: ShiftSchedule,
+  siteName?: string,
+  siteId?: string
+): boolean {
+  if (isShiftGlobal(shift)) return false;
+  const sId = (shift.siteId || '').trim().toLowerCase();
+  const sName = (shift.siteName || '').trim().toLowerCase();
+  const tId = (siteId || '').trim().toLowerCase();
+  const tName = (siteName || '').trim().toLowerCase();
+  if (tId && sId && tId === sId) return true;
+  if (tName && sName && tName === sName) return true;
+  return false;
+}
+
+/** Returns shifts assigned to the given site first, followed by global shifts (no site). */
+export function getShiftsForSite(
+  settings: OfficeSettings,
+  siteName?: string,
+  siteId?: string
+): ShiftSchedule[] {
+  const all = settings.shifts || [];
+  const hasSite = Boolean((siteName || '').trim() || (siteId || '').trim());
+  if (!hasSite) return all;
+  const specific = all.filter((s) => shiftMatchesSite(s, siteName, siteId));
+  const globals = all.filter((s) => isShiftGlobal(s));
+  return [...specific, ...globals];
+}
+
 export interface ResolvedSchedule {
   shiftName: string;
   shiftStart: string;
   shiftEnd: string;
   lateToleranceMinutes: number;
   isCustom: boolean;
+  siteName?: string;
 }
 
 export function resolveEmployeeSchedule(
@@ -88,10 +131,25 @@ export function resolveEmployeeSchedule(
   const profile = employees.find(
     (e) => e.email.trim().toLowerCase() === email.trim().toLowerCase()
   );
+  const allShifts = settings.shifts || [];
   if (profile) {
-    const matchedShift = profile.shiftId
-      ? (settings.shifts || []).find((s) => s.id === profile.shiftId)
-      : undefined;
+    const matchedShift =
+      (profile.shiftId ? allShifts.find((s) => s.id === profile.shiftId) : undefined) ||
+      (profile.shiftName
+        ? allShifts.find(
+            (s) =>
+              s.name.trim().toLowerCase() === profile.shiftName!.trim().toLowerCase() &&
+              shiftMatchesSite(s, profile.geoTagName, profile.geoTagId)
+          ) ||
+          allShifts.find(
+            (s) =>
+              s.name.trim().toLowerCase() === profile.shiftName!.trim().toLowerCase() &&
+              isShiftGlobal(s)
+          ) ||
+          allShifts.find(
+            (s) => s.name.trim().toLowerCase() === profile.shiftName!.trim().toLowerCase()
+          )
+        : undefined);
     if (profile.shiftStart && profile.shiftEnd) {
       return {
         shiftName: profile.shiftName || matchedShift?.name || 'Jadwal Khusus',
@@ -103,6 +161,7 @@ export function resolveEmployeeSchedule(
           settings.lateToleranceMinutes ??
           15,
         isCustom: true,
+        siteName: matchedShift?.siteName || profile.geoTagName || undefined,
       };
     }
     if (matchedShift) {
@@ -112,7 +171,24 @@ export function resolveEmployeeSchedule(
         shiftEnd: matchedShift.shiftEnd,
         lateToleranceMinutes: matchedShift.lateToleranceMinutes,
         isCustom: true,
+        siteName: matchedShift.siteName || profile.geoTagName || undefined,
       };
+    }
+    // If employee belongs to a site that has its own shift schedule, default to that site's first shift
+    if (profile.geoTagName || profile.geoTagId) {
+      const siteShift = allShifts.find((s) =>
+        shiftMatchesSite(s, profile.geoTagName, profile.geoTagId)
+      );
+      if (siteShift) {
+        return {
+          shiftName: siteShift.name,
+          shiftStart: siteShift.shiftStart,
+          shiftEnd: siteShift.shiftEnd,
+          lateToleranceMinutes: siteShift.lateToleranceMinutes,
+          isCustom: true,
+          siteName: siteShift.siteName || profile.geoTagName || undefined,
+        };
+      }
     }
   }
   return {
@@ -121,6 +197,7 @@ export function resolveEmployeeSchedule(
     shiftEnd: settings.shiftEnd,
     lateToleranceMinutes: settings.lateToleranceMinutes,
     isCustom: false,
+    siteName: profile?.geoTagName || undefined,
   };
 }
 

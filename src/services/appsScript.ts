@@ -775,12 +775,16 @@ function parseRemoteConfigBundle(parsed: Record<string, unknown>): Partial<Offic
       if (!name || !start || !end) return;
       const id = String(obj.id ?? obj.ID ?? '').trim() || `shift-${idx + 1}`;
       const tol = parseFlexNum(obj.lateToleranceMinutes ?? obj['Toleransi (Menit)']) ?? 15;
+      const siteName = String(obj.siteName ?? obj['Site / Cabang'] ?? '').trim();
+      const siteId = String(obj.siteId ?? obj['ID Site'] ?? '').trim();
       shifts.push({
         id,
         name,
         shiftStart: start,
         shiftEnd: end,
         lateToleranceMinutes: Math.max(0, Math.round(tol)),
+        siteName: siteName || undefined,
+        siteId: siteId || undefined,
       });
     });
     if (shifts.length > 0) {
@@ -944,7 +948,7 @@ const HEADERS = [
 
 const CONFIG_HEADERS = ['Pengaturan', 'Nilai', 'Keterangan'];
 const ADMIN_HEADERS = ['Email', 'Jabatan / Catatan'];
-const SHIFT_HEADERS = ['ID', 'Nama Shift', 'Jam Masuk (IN)', 'Jam Pulang (OUT)', 'Toleransi (Menit)'];
+const SHIFT_HEADERS = ['ID', 'Nama Shift', 'Jam Masuk (IN)', 'Jam Pulang (OUT)', 'Toleransi (Menit)', 'Site / Cabang', 'ID Site'];
 const GEOTAG_HEADERS = ['ID', 'Nama Cabang', 'Latitude', 'Longitude', 'Radius (Meter)'];
 
 const EMPLOYEE_HEADERS = [
@@ -1052,10 +1056,12 @@ function writeConfigTables(cfg) {
       s.name || '',
       s.shiftStart || '08:00',
       s.shiftEnd || '17:00',
-      s.lateToleranceMinutes ?? 15
+      s.lateToleranceMinutes ?? 15,
+      s.siteName || '',
+      s.siteId || ''
     ]);
   });
-  shShift.getRange(1, 1, shiftRows.length, 5).setValues(shiftRows);
+  shShift.getRange(1, 1, shiftRows.length, SHIFT_HEADERS.length).setValues(shiftRows);
 
   const shGeo = getGeoTagSheet();
   shGeo.clearContents();
@@ -1107,7 +1113,9 @@ function readConfigTables() {
         name: String(r[1] || ''),
         shiftStart: String(r[2] || ''),
         shiftEnd: String(r[3] || ''),
-        lateToleranceMinutes: r[4]
+        lateToleranceMinutes: r[4],
+        siteName: String(r[5] || ''),
+        siteId: String(r[6] || '')
       }));
   } catch (err) {}
 

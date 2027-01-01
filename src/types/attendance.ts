@@ -8,7 +8,7 @@ export type AttendanceStatus =
 
 export type VerificationMethod = 'Email + Sidik Jari' | 'Email Google';
 
-export type NavView = 'dashboard' | 'absen' | 'rekap' | 'karyawan' | 'sites' | 'cuti' | 'payroll' | 'map' | 'settings';
+export type NavView = 'dashboard' | 'absen' | 'rekap' | 'karyawan' | 'sites' | 'shifts' | 'cuti' | 'payroll' | 'map' | 'settings';
 
 export interface AttendanceRecord {
   id: string;
@@ -59,6 +59,8 @@ export interface ShiftSchedule {
   shiftStart: string; // HH:mm
   shiftEnd: string; // HH:mm
   lateToleranceMinutes: number;
+  siteId?: string;
+  siteName?: string;
 }
 
 export interface GeoTagLocation {

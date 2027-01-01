@@ -6,6 +6,7 @@ import {
   ClipboardList,
   Users,
   Building2,
+  CalendarClock,
   CalendarOff,
   Wallet,
   MapPin,
@@ -100,6 +101,7 @@ import { AbsenView } from './components/AbsenView';
 import { RekapView } from './components/RekapView';
 import { EmployeesView } from './components/EmployeesView';
 import { SitesView } from './components/SitesView';
+import { ShiftsView } from './components/ShiftsView';
 import { LeaveView } from './components/LeaveView';
 import { PayrollView } from './components/PayrollView';
 import { MapView } from './components/MapView';
@@ -141,6 +143,12 @@ const ADMIN_NAV_ITEMS: Array<{
     label: 'Lokasi Site',
     subtitle: 'Pilih, tambah & atur koordinat titik site / cabang',
     icon: Building2,
+  },
+  {
+    id: 'shifts',
+    label: 'Jadwal Shift',
+    subtitle: 'Atur jadwal shift per site / cabang & penugasan karyawan',
+    icon: CalendarClock,
   },
   {
     id: 'cuti',
@@ -185,6 +193,12 @@ const KARYAWAN_NAV_ITEMS: Array<{
     label: 'Riwayat Saya',
     subtitle: 'Riwayat kehadiran pribadi milik akun Anda',
     icon: ClipboardList,
+  },
+  {
+    id: 'shifts',
+    label: 'Jadwal Shift',
+    subtitle: 'Lihat jadwal shift Anda & shift aktif di site penempatan',
+    icon: CalendarClock,
   },
   {
     id: 'cuti',
@@ -1606,6 +1620,20 @@ export default function App() {
               employees={employees}
               onSaveOfficeSettings={handleSaveOfficeSettings}
               onFocusGeoTagOnMap={handleFocusGeoTagOnMap}
+              onNotify={notify}
+            />
+          ) : activeView === 'shifts' && connection ? (
+            <ShiftsView
+              userName={userName}
+              userEmail={userEmail}
+              isAdmin={isAdminMode}
+              employees={employees}
+              leaves={leaves}
+              officeSettings={officeSettings}
+              isLoading={isLoadingRecords}
+              onRefresh={() => syncRecords(false)}
+              onSaveOfficeSettings={handleSaveOfficeSettings}
+              onUpsertEmployee={handleUpsertEmployee}
               onNotify={notify}
             />
           ) : activeView === 'cuti' && connection ? (

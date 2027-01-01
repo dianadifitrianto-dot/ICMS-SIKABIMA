@@ -399,7 +399,7 @@ const GEOTAG_TAB = 'GeoTag';
 
 export const CONFIG_HEADERS = ['Pengaturan', 'Nilai', 'Keterangan'];
 export const ADMIN_HEADERS = ['Email', 'Jabatan / Catatan'];
-export const SHIFT_HEADERS = ['ID', 'Nama Shift', 'Jam Masuk (IN)', 'Jam Pulang (OUT)', 'Toleransi (Menit)'];
+export const SHIFT_HEADERS = ['ID', 'Nama Shift', 'Jam Masuk (IN)', 'Jam Pulang (OUT)', 'Toleransi (Menit)', 'Site / Cabang', 'ID Site'];
 export const GEOTAG_HEADERS = ['ID', 'Nama Cabang', 'Latitude', 'Longitude', 'Radius (Meter)'];
 
 async function ensureTabExists(
@@ -720,7 +720,7 @@ export async function fetchConfigFromSheet(
   }
 
   if (titles.has(SHIFT_TAB)) {
-    const rows = await readRange(`'${SHIFT_TAB}'!A2:E200`);
+    const rows = await readRange(`'${SHIFT_TAB}'!A2:G200`);
     const shifts: ShiftSchedule[] = [];
     rows.forEach((r, idx) => {
       const name = (r[1] || '').trim();
@@ -728,12 +728,16 @@ export async function fetchConfigFromSheet(
       const shiftEnd = cleanSheetTimeHHmm(r[3]);
       if (!name || !shiftStart || !shiftEnd) return;
       const tol = parseSheetNum(r[4]) ?? 15;
+      const siteName = (r[5] || '').trim();
+      const siteId = (r[6] || '').trim();
       shifts.push({
         id: (r[0] || '').trim() || `shift-${idx + 1}`,
         name,
         shiftStart,
         shiftEnd,
         lateToleranceMinutes: Math.max(0, Math.round(tol)),
+        siteName: siteName || undefined,
+        siteId: siteId || undefined,
       });
     });
     if (shifts.length > 0) {
@@ -806,6 +810,8 @@ export async function saveConfigToSheet(
         s.shiftStart,
         s.shiftEnd,
         s.lateToleranceMinutes,
+        s.siteName || '',
+        s.siteId || '',
       ])
     ),
     clearAndPutTabRows(

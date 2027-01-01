@@ -26,7 +26,7 @@ import type {
   SheetConnection,
   ShiftSchedule,
 } from '../types/attendance';
-import { getAllGeoTags, getLocalDateString } from '../utils/format';
+import { getAllGeoTags, getLocalDateString, getShiftsForSite, isShiftGlobal } from '../utils/format';
 import { DEFAULT_SHIFTS } from '../services/storage';
 
 type SubTab = 'employees' | 'shifts' | 'geotags';
@@ -514,12 +514,19 @@ export function EmployeesView({
       `shift-${shiftForm.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now()
         .toString(36)
         .slice(-3)}`;
+    const chosenSite = shiftForm.siteId
+      ? geoTags.find((g) => g.id === shiftForm.siteId)
+      : shiftForm.siteName
+        ? geoTags.find((g) => g.name.toLowerCase() === shiftForm.siteName!.toLowerCase())
+        : undefined;
     const nextItem: ShiftSchedule = {
       id,
       name: shiftForm.name.trim(),
       shiftStart: shiftForm.shiftStart || '08:00',
       shiftEnd: shiftForm.shiftEnd || '17:00',
       lateToleranceMinutes: Math.max(0, Number(shiftForm.lateToleranceMinutes) || 0),
+      siteId: chosenSite?.id || undefined,
+      siteName: chosenSite?.name || undefined,
     };
     const nextShifts = editingShiftId
       ? shifts.map((s) => (s.id === editingShiftId ? nextItem : s))
@@ -531,6 +538,8 @@ export function EmployeesView({
       shiftStart: '08:00',
       shiftEnd: '17:00',
       lateToleranceMinutes: 15,
+      siteId: undefined,
+      siteName: undefined,
     });
     setEditingShiftId(null);
   };
@@ -992,9 +1001,14 @@ export function EmployeesView({
                       >
                         <option value="">Default ({officeSettings.shiftStart}–{officeSettings.shiftEnd})</option>
                         <option value="__custom__">Atur Jam Sendiri (Custom)</option>
-                        {shifts.map((s) => (
+                        {getShiftsForSite(
+                          { ...officeSettings, shifts },
+                          empForm.geoTagName,
+                          empForm.geoTagId
+                        ).map((s) => (
                           <option key={s.id} value={s.id}>
-                            {s.name} ({s.shiftStart}–{s.shiftEnd})
+                            {s.name}
+                            {s.siteName ? ` [${s.siteName}]` : ' [Global]'} ({s.shiftStart}–{s.shiftEnd})
                           </option>
                         ))}
                       </select>
@@ -1358,6 +1372,36 @@ export function EmployeesView({
               />
             </div>
 
+            <div>
+              <label className="block text-xs font-medium text-[#c9c3b6]">Site / Cabang</label>
+              <select
+                value={
+                  shiftForm.siteId ||
+                  (shiftForm.siteName
+                    ? geoTags.find(
+                        (g) => g.name.toLowerCase() === shiftForm.siteName!.toLowerCase()
+                      )?.id || ''
+                    : '')
+                }
+                onChange={(e) => {
+                  const chosen = geoTags.find((g) => g.id === e.target.value);
+                  setShiftForm({
+                    ...shiftForm,
+                    siteId: chosen?.id || undefined,
+                    siteName: chosen?.name || undefined,
+                  });
+                }}
+                className="mt-1.5 w-full rounded-lg border border-gold-500/25 bg-obsidian-950 px-3 py-2.5 text-sm text-[#f5f3ee] focus:border-gold-400 focus:outline-none"
+              >
+                <option value="">Semua Site (Global)</option>
+                {geoTags.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-medium text-[#c9c3b6]">Jam Masuk (IN)</label>
@@ -1451,6 +1495,9 @@ export function EmployeesView({
                     <div>
                       <p className="font-bold text-[#f5f3ee]">
                         {s.name}{' '}
+                        <span className="ml-1 rounded bg-obsidian-850 border border-gold-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-[#c9c3b6]">
+                          {isShiftGlobal(s) ? 'Semua Site' : s.siteName || 'Khusus Site'}
+                        </span>
                         {isDefault && (
                           <span className="ml-1.5 text-[11px] font-semibold text-gold-300">
                             · Default Kantor
