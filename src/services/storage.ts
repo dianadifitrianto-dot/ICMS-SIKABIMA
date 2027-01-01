@@ -47,7 +47,7 @@ export const DEFAULT_OFFICE_SETTINGS: OfficeSettings = {
   shiftEnd: '17:00',
   requireFingerprint: false,
   adminEmails: [DEFAULT_ADMIN_EMAIL],
-  mapStyle: 'dark',
+  mapStyle: 'street',
   shifts: DEFAULT_SHIFTS,
   geoTags: DEFAULT_GEO_TAGS,
 };

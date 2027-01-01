@@ -23,6 +23,7 @@ import type {
   OfficeSettings,
 } from '../types/attendance';
 import { formatDistance, getAllGeoTags } from '../utils/format';
+import { createBaseTileLayer, MAP_STYLE_ORDER, TILE_LAYERS } from '../utils/mapTiles';
 
 interface SitesViewProps {
   officeSettings: OfficeSettings;
@@ -31,32 +32,6 @@ interface SitesViewProps {
   onFocusGeoTagOnMap: (tag: GeoTagLocation) => void;
   onNotify: (type: 'success' | 'error' | 'info', title: string, description?: string) => void;
 }
-
-const TILE_LAYERS: Record<
-  MapStyle,
-  { url: string; attribution: string; subdomains?: string; maxZoom: number; label: string }
-> = {
-  dark: {
-    url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
-    attribution: '&copy; OpenStreetMap &copy; CARTO',
-    subdomains: 'abcd',
-    maxZoom: 20,
-    label: 'Gelap',
-  },
-  street: {
-    url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
-    attribution: '&copy; OpenStreetMap contributors',
-    subdomains: 'abc',
-    maxZoom: 19,
-    label: 'Jalan',
-  },
-  satellite: {
-    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-    attribution: 'Tiles &copy; Esri',
-    maxZoom: 19,
-    label: 'Satelit',
-  },
-};
 
 const RADIUS_PRESETS = [100, 150, 200, 300, 500];
 
@@ -83,7 +58,7 @@ export function SitesView({
   const [search, setSearch] = useState('');
   const [selectedId, setSelectedId] = useState<string>(() => allSites[0]?.id || 'hq-utama');
   const [isCreatingNew, setIsCreatingNew] = useState(false);
-  const [mapStyle, setMapStyle] = useState<MapStyle>(officeSettings.mapStyle || 'dark');
+  const [mapStyle, setMapStyle] = useState<MapStyle>(officeSettings.mapStyle || 'street');
   const [locating, setLocating] = useState(false);
 
   const [draft, setDraft] = useState<{
@@ -115,7 +90,7 @@ export function SitesView({
 
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
-  const tileRef = useRef<L.TileLayer | null>(null);
+  const tileRef = useRef<L.LayerGroup | null>(null);
   const layersRef = useRef<L.LayerGroup | null>(null);
   const draftMarkerRef = useRef<L.Marker | null>(null);
   const draftCircleRef = useRef<L.Circle | null>(null);
@@ -225,17 +200,20 @@ export function SitesView({
 
   // Initialize Leaflet map once
   useEffect(() => {
-    if (!mapContainerRef.current || mapRef.current) return;
-    const map = L.map(mapContainerRef.current, {
+    const container = mapContainerRef.current;
+    if (!container || mapRef.current) return;
+    const map = L.map(container, {
       center: [draft.latitude, draft.longitude],
       zoom: 16,
       zoomControl: true,
     });
-    const cfg = TILE_LAYERS[mapStyle];
-    tileRef.current = L.tileLayer(cfg.url, {
-      attribution: cfg.attribution,
-      subdomains: cfg.subdomains,
-      maxZoom: cfg.maxZoom,
+
+    tileRef.current = createBaseTileLayer(mapStyle, (failedStyle) => {
+      onNotify(
+        'info',
+        `Tampilan ${TILE_LAYERS[failedStyle].label} dialihkan ke Jalan`,
+        'Server peta satelit sedang lambat/diblokir jaringan Anda.'
+      );
     }).addTo(map);
 
     layersRef.current = L.layerGroup().addTo(map);
@@ -245,11 +223,18 @@ export function SitesView({
     });
 
     mapRef.current = map;
+
+    const resizeObserver = new ResizeObserver(() => {
+      map.invalidateSize();
+    });
+    resizeObserver.observe(container);
+
     const resizeTimer = window.setTimeout(() => {
       map.invalidateSize();
     }, 180);
     return () => {
       window.clearTimeout(resizeTimer);
+      resizeObserver.disconnect();
       map.remove();
       mapRef.current = null;
       tileRef.current = null;
@@ -260,19 +245,27 @@ export function SitesView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Switch tile layer
+  // Switch tile layer safely (skips first mount since initial effect already added it)
+  const isFirstStyleRenderRef = useRef(true);
   useEffect(() => {
+    if (isFirstStyleRenderRef.current) {
+      isFirstStyleRenderRef.current = false;
+      return;
+    }
     const map = mapRef.current;
     if (!map) return;
     if (tileRef.current) {
       map.removeLayer(tileRef.current);
+      tileRef.current = null;
     }
-    const cfg = TILE_LAYERS[mapStyle];
-    tileRef.current = L.tileLayer(cfg.url, {
-      attribution: cfg.attribution,
-      subdomains: cfg.subdomains,
-      maxZoom: cfg.maxZoom,
+    tileRef.current = createBaseTileLayer(mapStyle, (failedStyle) => {
+      onNotify(
+        'info',
+        `Tampilan ${TILE_LAYERS[failedStyle].label} dialihkan ke Jalan`,
+        'Server peta tidak merespon di jaringan Anda.'
+      );
     }).addTo(map);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mapStyle]);
 
   // Render non-selected existing sites
@@ -826,7 +819,7 @@ export function SitesView({
               </div>
               <div className="flex items-center gap-1.5">
                 <Layers className="h-3.5 w-3.5 text-[#9c9689] mr-1" />
-                {(Object.keys(TILE_LAYERS) as MapStyle[]).map((style) => (
+                {MAP_STYLE_ORDER.map((style) => (
                   <button
                     key={style}
                     type="button"
@@ -842,7 +835,7 @@ export function SitesView({
                 ))}
               </div>
             </div>
-            <div ref={mapContainerRef} className="h-[300px] sm:h-[340px] w-full bg-[#090805]" />
+            <div ref={mapContainerRef} className="h-[320px] sm:h-[360px] w-full bg-[#15130f]" />
           </div>
         </section>
       </div>

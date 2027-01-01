@@ -24,6 +24,7 @@ import {
   getAllGeoTags,
   getLocalDateString,
 } from '../utils/format';
+import { createBaseTileLayer, MAP_STYLE_ORDER, TILE_LAYERS } from '../utils/mapTiles';
 
 interface MapViewProps {
   records: AttendanceRecord[];
@@ -36,32 +37,6 @@ interface MapViewProps {
 }
 
 type MapFilter = 'all' | 'today' | 'IN' | 'OUT';
-
-const TILE_LAYERS: Record<
-  MapStyle,
-  { url: string; attribution: string; subdomains?: string; maxZoom: number; label: string }
-> = {
-  dark: {
-    url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
-    attribution: '&copy; OpenStreetMap &copy; CARTO',
-    subdomains: 'abcd',
-    maxZoom: 20,
-    label: 'Gelap',
-  },
-  street: {
-    url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
-    attribution: '&copy; OpenStreetMap contributors',
-    subdomains: 'abc',
-    maxZoom: 19,
-    label: 'Jalan',
-  },
-  satellite: {
-    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-    attribution: 'Tiles &copy; Esri',
-    maxZoom: 19,
-    label: 'Satelit',
-  },
-};
 
 function escapeHtml(raw: string): string {
   return raw
@@ -108,7 +83,7 @@ export function MapView({
 }: MapViewProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
-  const tileLayerRef = useRef<L.TileLayer | null>(null);
+  const tileLayerRef = useRef<L.LayerGroup | null>(null);
   const layerGroupRef = useRef<L.LayerGroup | null>(null);
   const markerMapRef = useRef<Map<string, L.Marker>>(new Map());
 
@@ -117,6 +92,8 @@ export function MapView({
   const [locating, setLocating] = useState(false);
   const [userPos, setUserPos] = useState<{ lat: number; lng: number } | null>(null);
   const [locError, setLocError] = useState<string | null>(null);
+  const [tileNotice, setTileNotice] = useState<string | null>(null);
+  const [viewStyle, setViewStyle] = useState<MapStyle>(officeSettings.mapStyle || 'street');
 
   // Admin map layout editor state
   const [isEditingLayout, setIsEditingLayout] = useState(false);
@@ -124,7 +101,7 @@ export function MapView({
   const [draftLat, setDraftLat] = useState(officeSettings.latitude);
   const [draftLng, setDraftLng] = useState(officeSettings.longitude);
   const [draftRadius, setDraftRadius] = useState(officeSettings.radiusMeters);
-  const [draftStyle, setDraftStyle] = useState<MapStyle>(officeSettings.mapStyle || 'dark');
+  const [draftStyle, setDraftStyle] = useState<MapStyle>(officeSettings.mapStyle || 'street');
 
   useEffect(() => {
     if (!isEditingLayout) {
@@ -132,13 +109,13 @@ export function MapView({
       setDraftLat(officeSettings.latitude);
       setDraftLng(officeSettings.longitude);
       setDraftRadius(officeSettings.radiusMeters);
-      setDraftStyle(officeSettings.mapStyle || 'dark');
+      const nextStyle = officeSettings.mapStyle || 'street';
+      setDraftStyle(nextStyle);
+      setViewStyle(nextStyle);
     }
   }, [officeSettings, isEditingLayout]);
 
-  const activeStyle: MapStyle = isEditingLayout
-    ? draftStyle
-    : officeSettings.mapStyle || 'dark';
+  const activeStyle: MapStyle = isEditingLayout ? draftStyle : viewStyle;
   const activeLat = isEditingLayout ? draftLat : officeSettings.latitude;
   const activeLng = isEditingLayout ? draftLng : officeSettings.longitude;
   const activeRadius = isEditingLayout ? draftRadius : officeSettings.radiusMeters;
@@ -163,9 +140,10 @@ export function MapView({
 
   // Initialize Leaflet map once
   useEffect(() => {
-    if (!containerRef.current || mapRef.current) return;
+    const container = containerRef.current;
+    if (!container || mapRef.current) return;
 
-    const map = L.map(containerRef.current, {
+    const map = L.map(container, {
       center: [officeSettings.latitude, officeSettings.longitude],
       zoom: 16,
       zoomControl: true,
@@ -174,9 +152,16 @@ export function MapView({
     layerGroupRef.current = L.layerGroup().addTo(map);
     mapRef.current = map;
 
-    window.setTimeout(() => map.invalidateSize(), 150);
+    const resizeObserver = new ResizeObserver(() => {
+      map.invalidateSize();
+    });
+    resizeObserver.observe(container);
+
+    const resizeTimer = window.setTimeout(() => map.invalidateSize(), 180);
 
     return () => {
+      window.clearTimeout(resizeTimer);
+      resizeObserver.disconnect();
       map.remove();
       mapRef.current = null;
       tileLayerRef.current = null;
@@ -195,11 +180,11 @@ export function MapView({
       tileLayerRef.current = null;
     }
 
-    const cfg = TILE_LAYERS[activeStyle];
-    const layer = L.tileLayer(cfg.url, {
-      attribution: cfg.attribution,
-      maxZoom: cfg.maxZoom,
-      ...(cfg.subdomains ? { subdomains: cfg.subdomains } : {}),
+    setTileNotice(null);
+    const layer = createBaseTileLayer(activeStyle, (failedStyle) => {
+      setTileNotice(
+        `Tampilan ${TILE_LAYERS[failedStyle].label} dialihkan ke Jalan karena server peta tidak merespon di jaringan Anda.`
+      );
     });
     layer.addTo(map);
     tileLayerRef.current = layer;
@@ -443,7 +428,7 @@ export function MapView({
     setDraftLat(officeSettings.latitude);
     setDraftLng(officeSettings.longitude);
     setDraftRadius(officeSettings.radiusMeters);
-    setDraftStyle(officeSettings.mapStyle || 'dark');
+    setDraftStyle(officeSettings.mapStyle || 'street');
     setIsEditingLayout(false);
   };
 
@@ -645,7 +630,7 @@ export function MapView({
                 <span>Tampilan Peta</span>
               </label>
               <div className="mt-1.5 grid grid-cols-3 gap-1 rounded-lg border border-gold-500/25 bg-obsidian-950 p-1">
-                {(['dark', 'street', 'satellite'] as MapStyle[]).map((style) => (
+                {MAP_STYLE_ORDER.map((style) => (
                   <button
                     key={style}
                     type="button"
@@ -665,19 +650,45 @@ export function MapView({
         </section>
       )}
 
-      {locError && (
+      {(locError || tileNotice) && (
         <div className="flex items-center gap-2 rounded-lg border border-amber-500/35 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-200">
           <AlertCircle className="h-4 w-4 shrink-0 text-amber-400" />
-          <span>{locError}</span>
+          <span>{locError || tileNotice}</span>
         </div>
       )}
 
       {/* Map + Pin list split */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
         <div className="sikabima-card lg:col-span-8 overflow-hidden flex flex-col">
+          {/* Quick layer switcher usable anytime by both Admin & Karyawan */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gold-500/15 bg-obsidian-950 px-4 py-2.5">
+            <div className="flex items-center gap-2 text-xs text-[#c9c3b6]">
+              <Layers className="h-3.5 w-3.5 text-gold-400" />
+              <span className="font-semibold text-[#f5f3ee]">Lapisan Peta</span>
+            </div>
+            <div className="flex items-center gap-1 rounded-lg border border-gold-500/20 bg-obsidian-900 p-0.5">
+              {MAP_STYLE_ORDER.map((style) => (
+                <button
+                  key={style}
+                  type="button"
+                  onClick={() => {
+                    if (isEditingLayout) setDraftStyle(style);
+                    else setViewStyle(style);
+                  }}
+                  className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                    activeStyle === style
+                      ? 'bg-gold-500 text-[#090805]'
+                      : 'text-[#a39e93] hover:text-[#f5f3ee]'
+                  }`}
+                >
+                  {TILE_LAYERS[style].label}
+                </button>
+              ))}
+            </div>
+          </div>
           <div
             ref={containerRef}
-            className={`h-[440px] lg:h-[560px] w-full z-0 ${
+            className={`h-[440px] lg:h-[560px] w-full z-0 bg-[#15130f] ${
               isEditingLayout ? 'cursor-crosshair' : ''
             }`}
             aria-label="Peta interaktif titik absensi karyawan"
